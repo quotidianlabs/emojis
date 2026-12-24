@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { PureComponent } from 'preact/compat'
-import { Data, I18n } from '../../config'
+import { I18n } from '../../config'
 import Icons from '../../icons'
 
 const THEME_ICONS = {
@@ -9,15 +9,15 @@ const THEME_ICONS = {
 }
 
 export default class Navigation extends PureComponent {
-  constructor() {
-    super()
+  constructor(props) {
+    super(props)
 
-    this.categories = Data.categories.filter((category) => {
+    this.categories = props.categories.filter((category) => {
       return !category.target
     })
 
     this.state = {
-      categoryId: this.categories[0].id,
+      categoryId: this.categories[0]?.id,
     }
   }
 

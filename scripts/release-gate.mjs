@@ -383,18 +383,31 @@ import { createRoot } from 'react-dom/client'
 import data from '${DATA}'
 import spritesheetData from '${DATA}/sets/${EMOJI_VERSION}/twitter.json'
 import Picker from '${REACT}'
+import { FrequentlyUsed } from '${CORE}'
+
+window.readFrequentlyUsed = (frequentScope) => FrequentlyUsed.get({
+  frequentScope, maxFrequentRows: 4, perLine: 9,
+})
 
 const search = window.location.search
 const supplied = !search.includes('default-data')
 const spritesheet = search.includes('spritesheet')
 
-createRoot(document.getElementById('root')).render(
+const root = createRoot(document.getElementById('root'))
+const params = new URLSearchParams(search)
+let scope = params.get('scope') || undefined
+let refreshKey = 0
+const render = () => root.render(
   spritesheet ? (
     <Picker data={spritesheetData} set="twitter" onEmojiSelect={() => {}} />
   ) : (
-    <Picker {...(supplied ? { data } : {})} onEmojiSelect={() => {}} />
+    <Picker {...(supplied ? { data } : {})} frequentScope={scope}
+      frequentRefreshKey={refreshKey} onEmojiSelect={(emoji) => { window.selectedEmoji = emoji.id }} />
   ),
 )
+window.refreshPicker = () => { refreshKey++; render() }
+window.switchScope = (nextScope) => { scope = nextScope; render() }
+render()
 `,
   )
 
@@ -716,31 +729,78 @@ async function renderWithSuppliedData(browser, origin) {
     )
   }
 
-  const readStore = () =>
-    page.evaluate(() => ({
-      frequently: JSON.parse(
-        window.localStorage['emoji-mart.frequently'] || '{}',
-      ),
-      last: JSON.parse(window.localStorage['emoji-mart.last'] || 'null'),
-    }))
-
-  const before = await readStore()
-  await page
-    .locator('em-emoji-picker button:has(.emoji-mart-emoji)')
-    .first()
-    .click()
-  const after = await readStore()
-
-  check(
-    `selecting an emoji increments its emoji-mart. storage keys (${after.last})`,
-    !!after.last &&
-      after.frequently[after.last] > (before.frequently[after.last] || 0),
-  )
+  await page.locator('em-emoji-picker input[type="search"]').fill('rocket')
+  await page.getByRole('button', { name: '🚀', exact: true }).last().click()
+  await page.waitForFunction(async () => {
+    const ids = await window.readFrequentlyUsed()
+    return window.selectedEmoji === 'rocket' && ids.includes('rocket')
+  })
+  check('selecting an emoji records it in Frequently Used', true)
 
   check('the picker fetched nothing from jsDelivr', cdnResponses.length === 0)
   check(`the page logged no errors (${problems.join(' | ')})`, !problems.length)
 
   await page.close()
+}
+
+async function checkFrequentlyUsed(browser, origin) {
+  step('preserve scoped Frequently Used across tabs and reloads')
+  const context = await browser.newContext()
+  const first = await context.newPage()
+  const second = await context.newPage()
+  const url = `${origin}?scope=operator-a`
+  const frequent = (page, native) =>
+    page
+      .locator('[data-id="frequent"]')
+      .getByRole('button', { name: native, exact: true })
+  const select = async (page, query, native) => {
+    await page.locator('em-emoji-picker input[type="search"]').fill(query)
+    await page.getByRole('button', { name: native, exact: true }).last().click()
+  }
+  try {
+    await Promise.all([first.goto(url), second.goto(url)])
+    await Promise.all([mounted(first), mounted(second)])
+    await Promise.all([
+      select(first, 'rocket', '🚀'),
+      select(second, 'tada', '🎉'),
+    ])
+    await second.waitForFunction(async () => {
+      const ids = await window.readFrequentlyUsed('operator-a')
+      return ids.includes('rocket') && ids.includes('tada')
+    })
+    await first.locator('em-emoji-picker input[type="search"]').fill('')
+    await first.evaluate(() => window.refreshPicker())
+    await frequent(first, '🚀').waitFor()
+    await frequent(first, '🎉').waitFor()
+    await second.reload()
+    await frequent(second, '🚀').waitFor()
+    await frequent(second, '🎉').waitFor()
+    await second.evaluate(() => window.switchScope('operator-b'))
+    await frequent(second, '🚀').waitFor({ state: 'detached' })
+    await frequent(second, '🎉').waitFor({ state: 'detached' })
+    await select(second, 'cat', '🐱')
+    await second.waitForFunction(async () => {
+      const ids = await window.readFrequentlyUsed('operator-b')
+      return (
+        ids.includes('cat') && !ids.includes('rocket') && !ids.includes('tada')
+      )
+    })
+    await second.evaluate(() => window.switchScope('operator-a'))
+    await frequent(second, '🚀').waitFor()
+    await frequent(second, '🎉').waitFor()
+    await frequent(second, '🐱').waitFor({ state: 'detached' })
+    check(
+      'both tabs retain selections after refresh, reload and switching scopes',
+      true,
+    )
+  } catch (error) {
+    check(
+      `scoped Frequently Used survives tab updates (${error.message})`,
+      false,
+    )
+  } finally {
+    await context.close()
+  }
 }
 
 // Read from the datasource, not from Data: Data's geometry is what is under test.
@@ -909,6 +969,7 @@ async function render() {
 
   try {
     await renderWithSuppliedData(browser, origin)
+    await checkFrequentlyUsed(browser, origin)
     await renderSpritesheet(browser, origin)
     if (PUBLISHED) await renderWithDefaultData(browser, origin)
   } finally {

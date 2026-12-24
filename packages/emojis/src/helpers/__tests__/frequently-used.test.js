@@ -1,89 +1,138 @@
 import { jest } from '@jest/globals'
+import { IDBFactory } from 'fake-indexeddb'
+import { serialize, deserialize } from 'node:v8'
 
 describe('FrequentlyUsed', () => {
   let FrequentlyUsed
   let Store
+  const options = { maxFrequentRows: 4, perLine: 9 }
 
   beforeEach(() => {
     jest.resetModules()
     window.localStorage.clear()
+    window.indexedDB = new IDBFactory()
+    global.structuredClone = (value) => deserialize(serialize(value))
     FrequentlyUsed = require('../frequently-used').default
     Store = require('../store').default
   })
 
-  describe('add', () => {
-    test('increments the count for the recorded emoji', () => {
-      FrequentlyUsed.add({ id: 'heart' })
-      FrequentlyUsed.add({ id: 'zap' })
-      FrequentlyUsed.add({ id: 'heart' })
-
-      expect(Store.get('frequently')).toEqual({ heart: 2, zap: 1 })
+  function independentModule() {
+    let other
+    jest.isolateModules(() => {
+      other = require('../frequently-used').default
     })
+    return other
+  }
 
-    test('records the emoji as the most recently used', () => {
-      FrequentlyUsed.add({ id: 'heart' })
-      FrequentlyUsed.add({ id: 'zap' })
+  test('preserves selections from independently initialized modules', async () => {
+    const other = independentModule()
+    await FrequentlyUsed.get(options)
+    await other.get(options)
 
-      expect(Store.get('last')).toBe('zap')
-    })
+    await FrequentlyUsed.add({ id: 'rocket' }, options)
+    await other.add({ id: 'tada' }, options)
 
-    test('builds on counts stored by a previous session', () => {
-      Store.set('frequently', { heart: 4 })
-
-      FrequentlyUsed.add({ id: 'heart' })
-
-      expect(Store.get('frequently')).toEqual({ heart: 5 })
-    })
+    expect(await independentModule().get(options)).toEqual(
+      expect.arrayContaining(['rocket', 'tada']),
+    )
   })
 
-  describe('get', () => {
-    test('returns nothing when no rows are requested', () => {
-      expect(FrequentlyUsed.get({ maxFrequentRows: 0, perLine: 9 })).toEqual([])
-    })
+  test('preserves overlapping increments for the same and different Emoji', async () => {
+    const other = independentModule()
+    await Promise.all([FrequentlyUsed.get(options), other.get(options)])
+    await Promise.all([
+      FrequentlyUsed.add('rocket'),
+      other.add('rocket'),
+      FrequentlyUsed.add('cat'),
+    ])
+    expect(await independentModule().get(options)).toEqual(['rocket', 'cat'])
+    await other.add('cat')
+    expect(await independentModule().get(options)).toEqual(['cat', 'rocket'])
+  })
 
-    test('returns nothing when no rows are requested and history exists', () => {
-      Store.set('frequently', { heart: 3 })
+  test('keeps histories separate and does not import unscoped history', async () => {
+    Store.set('frequently', { zap: 10 })
+    const alice = { ...options, frequentScope: 'alice' }
+    const bob = { ...options, frequentScope: 'bob' }
+    expect(await FrequentlyUsed.get(alice)).toEqual(
+      FrequentlyUsed.DEFAULTS.slice(0, 9),
+    )
+    await FrequentlyUsed.add('rocket', alice)
+    await FrequentlyUsed.add('cat', bob)
+    expect(await independentModule().get(alice)).toContain('rocket')
+    expect(await independentModule().get(alice)).not.toContain('cat')
+    expect(await independentModule().get(bob)).toContain('cat')
+    expect(await independentModule().get(bob)).not.toContain('rocket')
+    expect(await FrequentlyUsed.get(options)).toEqual(['zap'])
+  })
 
-      expect(FrequentlyUsed.get({ maxFrequentRows: 0, perLine: 9 })).toEqual([])
-    })
+  test('increments the count and orders by count descending', async () => {
+    await FrequentlyUsed.add('zap')
+    await FrequentlyUsed.add('heart')
+    await FrequentlyUsed.add('zap')
+    expect(await FrequentlyUsed.get(options)).toEqual(['zap', 'heart'])
+  })
 
-    test('seeds defaults bounded by the line length when nothing is stored', () => {
-      const emojiIds = FrequentlyUsed.get({ maxFrequentRows: 4, perLine: 4 })
+  test('builds on counts stored by a previous session', async () => {
+    Store.set('frequently', { heart: 4, zap: 5 })
+    await FrequentlyUsed.add('heart')
+    expect(await FrequentlyUsed.get(options)).toEqual(['heart', 'zap'])
+    Store.set('frequently', { cat: 10 })
+    expect(await independentModule().get(options)).toEqual(['heart', 'zap'])
+  })
 
-      expect(emojiIds).toEqual([
-        '+1',
-        'grinning',
-        'kissing_heart',
-        'heart_eyes',
-      ])
-    })
+  test('returns nothing when no rows are requested', async () => {
+    await FrequentlyUsed.add('heart')
+    expect(
+      await FrequentlyUsed.get({ ...options, maxFrequentRows: 0 }),
+    ).toEqual([])
+  })
 
-    test('orders by use count descending, breaking ties by identifier', () => {
-      Store.set('frequently', { zap: 1, heart: 3, cat: 1, joy: 2 })
+  test('shows defaults bounded by the line length when nothing is stored', async () => {
+    expect(await FrequentlyUsed.get({ ...options, perLine: 4 })).toEqual([
+      '+1',
+      'grinning',
+      'kissing_heart',
+      'heart_eyes',
+    ])
+  })
 
-      const emojiIds = FrequentlyUsed.get({ maxFrequentRows: 4, perLine: 9 })
+  test('orders by use count descending, breaking ties by identifier', async () => {
+    Store.set('frequently', { zap: 1, heart: 3, cat: 1, joy: 2 })
+    expect(await FrequentlyUsed.get(options)).toEqual([
+      'heart',
+      'joy',
+      'cat',
+      'zap',
+    ])
+  })
 
-      expect(emojiIds).toEqual(['heart', 'joy', 'cat', 'zap'])
-    })
+  test('limits displayed history without deleting counts and retains the most recent Emoji', async () => {
+    Store.set('frequently', { heart: 4, joy: 3, cat: 2 })
+    await FrequentlyUsed.add('zap')
+    expect(
+      await FrequentlyUsed.get({ maxFrequentRows: 1, perLine: 3 }),
+    ).toEqual(['heart', 'joy', 'zap'])
+    expect(await independentModule().get(options)).toEqual([
+      'heart',
+      'joy',
+      'cat',
+      'zap',
+    ])
+    await FrequentlyUsed.add('cat')
+    expect(await FrequentlyUsed.get(options)).toEqual([
+      'heart',
+      'cat',
+      'joy',
+      'zap',
+    ])
+  })
 
-    test('evicts everything beyond the requested capacity', () => {
-      Store.set('frequently', { heart: 4, joy: 3, cat: 2, zap: 1 })
-      Store.set('last', 'heart')
-
-      const emojiIds = FrequentlyUsed.get({ maxFrequentRows: 1, perLine: 3 })
-
-      expect(emojiIds).toEqual(['heart', 'joy', 'cat'])
-      expect(Store.get('frequently')).toEqual({ heart: 4, joy: 3, cat: 2 })
-    })
-
-    test('retains the most recently used emoji, displacing the last kept entry', () => {
-      Store.set('frequently', { heart: 4, joy: 3, cat: 2, zap: 1 })
-      Store.set('last', 'zap')
-
-      const emojiIds = FrequentlyUsed.get({ maxFrequentRows: 1, perLine: 3 })
-
-      expect(emojiIds).toEqual(['heart', 'joy', 'zap'])
-      expect(Store.get('frequently')).toEqual({ heart: 4, joy: 3, zap: 1 })
-    })
+  test('returns defaults and allows selection when storage is unavailable', async () => {
+    window.indexedDB = undefined
+    await expect(FrequentlyUsed.add('rocket', options)).resolves.toBeUndefined()
+    expect(await FrequentlyUsed.get(options)).toEqual(
+      FrequentlyUsed.DEFAULTS.slice(0, 9),
+    )
   })
 })

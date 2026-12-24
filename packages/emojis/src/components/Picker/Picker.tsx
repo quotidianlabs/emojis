@@ -3,7 +3,12 @@ import { Component, createRef } from 'preact'
 
 import { deepEqual, sleep, getEmojiData } from '../../utils'
 import { Data, I18n, init } from '../../config'
-import { SearchIndex, Store, FrequentlyUsed } from '../../helpers'
+import {
+  SearchIndex,
+  Store,
+  FrequentlyUsed,
+  NativeSupport,
+} from '../../helpers'
 import Icons from '../../icons'
 
 import { Emoji } from '../Emoji'
@@ -47,6 +52,7 @@ export default class Picker extends Component {
       skinToneRadio: createRef(),
     }
 
+    this.frequentIds = FrequentlyUsed.DEFAULTS.slice(0, this.props.perLine)
     this.initGrid()
 
     if (
@@ -63,6 +69,7 @@ export default class Picker extends Component {
 
   componentDidMount() {
     this.register()
+    this.refreshFrequentlyUsed()
 
     this.shadowRoot = this.base.parentNode
 
@@ -84,8 +91,26 @@ export default class Picker extends Component {
     clearTimeout(this.nextStateTimer)
     this.nextStateTimer = setTimeout(() => {
       let requiresGridReset = false
+      let requiresFrequentRefresh = false
 
       for (const k in this.nextState) {
+        if (
+          [
+            'frequentScope',
+            'maxFrequentRows',
+            'perLine',
+            'frequentRefreshKey',
+          ].includes(k) &&
+          this.props[k] !== this.nextState[k]
+        ) {
+          requiresFrequentRefresh = true
+          if (k === 'frequentScope') {
+            this.frequentIds = FrequentlyUsed.DEFAULTS.slice(
+              0,
+              this.props.perLine,
+            )
+          }
+        }
         this.props[k] = this.nextState[k]
 
         if (k === 'custom' || k === 'categories') {
@@ -99,6 +124,12 @@ export default class Picker extends Component {
       if (requiresGridReset) {
         return this.reset(nextState)
       }
+      if (requiresFrequentRefresh) {
+        this.frequentRequest = null
+        this.updateGrid(nextState)
+        this.refreshFrequentlyUsed()
+        return
+      }
 
       this.setState(nextState)
     })
@@ -109,15 +140,31 @@ export default class Picker extends Component {
   }
 
   async reset(nextState = {}) {
+    this.frequentRequest = null
     await init(this.props)
+    if (this.props.element.disconnected) return
+    this.updateGrid(nextState)
+    this.refreshFrequentlyUsed()
+  }
 
+  updateGrid(nextState = {}) {
+    this.unobserve({ except: this.resizeObserver ? [this.resizeObserver] : [] })
     this.initGrid()
-    this.unobserve()
+    this.setState(
+      { ...nextState, pos: [-1, -1], visibleRows: { 0: true } },
+      () => this.observe(),
+    )
+  }
 
-    this.setState(nextState, () => {
-      this.observeCategories()
-      this.observeRows()
-    })
+  async refreshFrequentlyUsed() {
+    const request = {}
+    this.frequentRequest = request
+    const ids = await FrequentlyUsed.get(this.props)
+    if (this.frequentRequest !== request || this.props.element.disconnected)
+      return
+    if (deepEqual(this.frequentIds, ids)) return
+    this.frequentIds = ids
+    this.updateGrid()
   }
 
   register() {
@@ -126,6 +173,8 @@ export default class Picker extends Component {
   }
 
   unregister() {
+    this.frequentRequest = null
+    clearTimeout(this.nextStateTimer)
     document.removeEventListener('click', this.handleClickOutside)
     this.darkMedia?.removeEventListener('change', this.darkMediaCallback)
     this.unobserve()
@@ -150,11 +199,26 @@ export default class Picker extends Component {
   }
 
   initGrid() {
-    const { categories } = Data
+    const latestVersion =
+      this.props.set === 'native' && NativeSupport.latestVersion()
+    this.categories = Data.categories.flatMap((category) => {
+      if (category.id !== 'frequent') return [category]
+      if (!this.props.maxFrequentRows) return []
+      const emojis = this.frequentIds.filter((id) => {
+        const emoji = Data.emojis[id]
+        return (
+          emoji &&
+          !this.props.exceptEmojis.includes(id) &&
+          !(latestVersion && emoji.version > latestVersion)
+        )
+      })
+      return emojis.length ? [{ ...category, emojis }] : []
+    })
+    const { categories } = this
 
     this.refs.categories = new Map()
 
-    const navKey = Data.categories.map((category) => category.id).join(',')
+    const navKey = categories.map((category) => category.id).join(',')
     if (this.navKey && this.navKey != navKey) {
       this.refs.scroll.current && (this.refs.scroll.current.scrollTop = 0)
     }
@@ -268,6 +332,7 @@ export default class Picker extends Component {
     })
 
     observer.observe(element)
+    this.resizeObserver = observer
     this.observers.push(observer)
 
     return calculatePerLine()
@@ -676,6 +741,7 @@ export default class Picker extends Component {
     return (
       <Navigation
         key={this.navKey}
+        categories={this.categories}
         ref={this.refs.navigation}
         icons={this.props.icons}
         theme={this.state.theme}
@@ -880,7 +946,7 @@ export default class Picker extends Component {
   }
 
   renderCategories() {
-    const { categories } = Data
+    const { categories } = this
     const hidden = !!this.state.searchResults
     const perLine = this.getPerLine()
 

@@ -55,6 +55,8 @@ export default {
       'zh',
     ],
   },
+  frequentScope: null,
+  frequentRefreshKey: null,
   maxFrequentRows: {
     value: 4,
   },
