@@ -3,6 +3,27 @@
 Packages are versioned independently: only the package that changed gets a bump.
 See [ADR-0002](docs/adr/0002-publish-on-a-0x-version-line.md).
 
+## `@quotidianlabs/emojis-react` 0.5.0
+
+- **Added:** `frequentScope` accepts a stable viewer identifier to isolate
+  Frequently Used history across viewers of the same browser origin.
+- **Added:** changing `frequentRefreshKey` refreshes the history of a mounted
+  picker when it is reopened.
+- **Changed:** requires `@quotidianlabs/emojis` 0.4.0 or later within the 0.x line
+  to support scoped persistence and refreshing.
+
+## `@quotidianlabs/emojis` 0.4.0
+
+- **Fixed:** concurrent selections in separate tabs preserve their counts using
+  IndexedDB read-write transactions (NV-12716). Display limits preserve stored
+  history, including counts for Emoji outside the visible ranking.
+- **Added:** `frequentScope` and `frequentRefreshKey` support viewer-specific
+  history and refresh on reopening a mounted picker. Scoped histories start
+  independently of unscoped legacy history.
+- **Changed:** `FrequentlyUsed.add()` and `FrequentlyUsed.get()` return promises.
+  The default unscoped history imports legacy counts on its first selection.
+  Selection callbacks remain immediate even when persistence is unavailable.
+
 ## `@quotidianlabs/emojis-react` 0.4.0
 
 - **Added:** `PickerData` declares `datasourceVersion?: string`, matching
