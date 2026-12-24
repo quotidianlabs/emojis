@@ -1,12 +1,7 @@
 // @ts-nocheck
 import i18n_en from '@quotidianlabs/emojis-data/i18n/en.json'
 import PickerProps from './components/Picker/PickerProps'
-import {
-  FrequentlyUsed,
-  NativeSupport,
-  SafeFlags,
-  SearchIndex,
-} from './helpers'
+import { NativeSupport, SafeFlags, SearchIndex } from './helpers'
 
 export let I18n = null
 export let Data = null
@@ -36,7 +31,7 @@ export function init(options, { caller }: { caller?: string } = {}) {
     }))
 
   if (options) {
-    _init(options)
+    return _init(options)
   } else if (caller && !initialized) {
     console.warn(
       `\`${caller}\` requires data to be initialized first. Promise will be pending until \`init\` is called.`,
@@ -144,29 +139,21 @@ async function _init(props) {
   while (categoryIndex--) {
     const category = Data.categories[categoryIndex]
 
-    if (category.id == 'frequent') {
-      let { maxFrequentRows, perLine } = props
-
-      maxFrequentRows =
-        maxFrequentRows >= 0
-          ? maxFrequentRows
-          : PickerProps.maxFrequentRows.value
-      perLine || (perLine = PickerProps.perLine.value)
-
-      category.emojis = FrequentlyUsed.get({ maxFrequentRows, perLine })
-    }
-
-    if (!category.emojis || !category.emojis.length) {
-      Data.categories.splice(categoryIndex, 1)
-      continue
-    }
-
     const { categoryIcons } = props
     if (categoryIcons) {
       const icon = categoryIcons[category.id]
       if (icon && !category.icon) {
         category.icon = icon
       }
+    }
+
+    if (category.id == 'frequent') {
+      continue
+    }
+
+    if (!category.emojis || !category.emojis.length) {
+      Data.categories.splice(categoryIndex, 1)
+      continue
     }
 
     let emojiIndex = category.emojis.length

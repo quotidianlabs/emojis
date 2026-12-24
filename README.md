@@ -105,6 +105,8 @@ function App() {
 | **exceptEmojis** | `[]` | | List of emoji IDs that will be excluded from the picker |
 | **icons** | `auto` | `auto`, `outline`, `solid` | The type of icons to use for the picker. `outline` with light theme and `solid` with dark theme. |
 | **locale** | `en` | `en`, `ar`, `be`, `cs`, `de`, `es`, `fa`, `fi`, `fr`, `hi`, `it`, `ja`, `ko`, `nl`, `pl`, `pt`, `ru`, `sa`, `tr`, `uk`, `vi`, `zh` | The locale to use for the picker |
+| **frequentScope** | `null` | string | Stable viewer identifier for Frequently Used history within the browser origin. Scoped histories start independently of legacy unscoped history. |
+| **frequentRefreshKey** | `null` | string or number | Change this value when reopening a picker that remains mounted to refresh Frequently Used from storage. |
 | **maxFrequentRows** | `4` | | The maximum number of frequent rows to show. `0` will disable frequent category |
 | **navPosition** | `top` | `top`, `bottom`, `none` | The position of the navigation bar |
 | **noCountryFlags** | `false` | | Whether to show country flags or not. If not provided, tbhis is handled automatically (Windows doesn’t support country flags) |
@@ -118,6 +120,10 @@ function App() {
 | **skinTonePosition** | `preview` | `preview`, `search`, `none` | The position of the skin tone selector |
 | **theme** | `auto` | `auto`, `light`, `dark` | The color theme of the picker |
 | **getSpritesheetURL** | `null` | | A function that returns the URL of the spritesheet to use for the picker. It should be compatible with the data provided. |
+
+### Frequently Used persistence
+
+Frequently Used is stored in IndexedDB and shared across tabs on the same origin. Pass the same `frequentScope` for the same viewer across sessions. A picker reads history on mount, and a mounted picker can refresh when `frequentRefreshKey` changes. The default unscoped history imports the existing `emoji-mart.frequently` counts on its first selection. `FrequentlyUsed.add()` and `FrequentlyUsed.get()` now return promises.
 
 ### Custom emojis
 You can use custom emojis by providing an array of categories and their emojis. Emojis also support multiple skin tones and can be GIFs or SVGs.

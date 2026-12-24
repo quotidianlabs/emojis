@@ -71,6 +71,8 @@ export const valid: EmojiPickerProps = {
   getSpritesheetURL: (set) => `./${set}.png`,
   icons: 'outline',
   locale: 'fr',
+  frequentScope: 'operator-id',
+  frequentRefreshKey: 1,
   maxFrequentRows: 4,
   navPosition: 'bottom',
   noCountryFlags: true,

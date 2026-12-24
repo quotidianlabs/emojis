@@ -128,6 +128,8 @@ export interface EmojiPickerProps {
   exceptEmojis?: string[]
   icons?: Icons
   locale?: Locale
+  frequentScope?: string
+  frequentRefreshKey?: string | number
   maxFrequentRows?: number
   navPosition?: NavPosition
   noCountryFlags?: boolean
@@ -171,7 +173,11 @@ export default function EmojiPicker(
   const instance = useRef<PickerInstance | null>(null)
 
   if (instance.current) {
-    instance.current.update(props)
+    instance.current.update({
+      ...props,
+      frequentScope: props.frequentScope,
+      frequentRefreshKey: props.frequentRefreshKey,
+    })
   }
 
   useEffect(() => {
@@ -180,7 +186,7 @@ export default function EmojiPicker(
     return () => {
       instance.current = null
     }
-  }, [])
+  }, [props.frequentScope])
 
-  return React.createElement('div', { ref })
+  return React.createElement('div', { ref, key: props.frequentScope })
 }
