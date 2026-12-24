@@ -1,6 +1,6 @@
 {
   "name": "@quotidianlabs/emojis-react",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "React wrapper for @quotidianlabs/emojis; the emoji picker for the web.",
   "license": "MIT",
   "publishConfig": {
@@ -25,7 +25,7 @@
     "@types/react": "19.2.18"
   },
   "peerDependencies": {
-    "@quotidianlabs/emojis": ">=0.1.0 <1.0.0",
+    "@quotidianlabs/emojis": ">=0.4.0 <1.0.0",
     "react": "^16.8 || ^17 || ^18 || ^19"
   },
   "files": [
